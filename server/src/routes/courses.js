@@ -105,14 +105,118 @@ router.get('/', optionalAuth, (req, res) => {
   const courses = rows.map(formatCourse);
 
   let enrolledCourseIds = [];
+  let wishlistCourseIds = [];
   if (req.user) {
     enrolledCourseIds = db
       .prepare('SELECT course_id FROM enrollments WHERE student_id = ?')
       .all(req.user.id)
       .map((r) => r.course_id);
+    wishlistCourseIds = db
+      .prepare('SELECT course_id FROM wishlists WHERE student_id = ?')
+      .all(req.user.id)
+      .map((r) => r.course_id);
   }
 
-  res.json({ courses, enrolledCourseIds });
+  res.json({ courses, enrolledCourseIds, wishlistCourseIds });
+});
+
+router.get('/wishlist/my', requireAuth, (req, res) => {
+  const db = getDb();
+  const rows = db
+    .prepare(`
+      SELECT c.*, w.created_at as wishlisted_at, u.name as instructor_name
+      FROM wishlists w
+      JOIN courses c ON c.id = w.course_id
+      LEFT JOIN users u ON u.id = c.instructor_id
+      WHERE w.student_id = ?
+      ORDER BY w.created_at DESC
+    `)
+    .all(req.user.id);
+
+  res.json({ courses: rows.map(formatCourse) });
+});
+
+router.post('/:id/wishlist', requireAuth, (req, res) => {
+  const db = getDb();
+  const courseId = Number(req.params.id);
+  const course = db.prepare('SELECT id FROM courses WHERE id = ?').get(courseId);
+  if (!course) {
+    return res.status(404).json({ error: 'Course not found.' });
+  }
+
+  const existing = db
+    .prepare('SELECT id FROM wishlists WHERE student_id = ? AND course_id = ?')
+    .get(req.user.id, courseId);
+
+  if (existing) {
+    db.prepare('DELETE FROM wishlists WHERE id = ?').run(existing.id);
+    return res.json({ wishlisted: false, courseId });
+  }
+
+  db.prepare('INSERT INTO wishlists (student_id, course_id) VALUES (?, ?)').run(req.user.id, courseId);
+  res.json({ wishlisted: true, courseId });
+});
+
+router.delete('/:id/wishlist', requireAuth, (req, res) => {
+  const db = getDb();
+  const courseId = Number(req.params.id);
+  db.prepare('DELETE FROM wishlists WHERE student_id = ? AND course_id = ?').run(req.user.id, courseId);
+  res.json({ wishlisted: false, courseId });
+});
+
+router.get('/:courseId/notes', requireAuth, (req, res) => {
+  const db = getDb();
+  const courseId = Number(req.params.courseId);
+  const { lessonId } = req.query;
+
+  const notes = lessonId
+    ? db
+        .prepare(
+          'SELECT * FROM lesson_notes WHERE student_id = ? AND course_id = ? AND lesson_id = ? ORDER BY timestamp_seconds ASC, id DESC'
+        )
+        .all(req.user.id, courseId, String(lessonId))
+    : db
+        .prepare(
+          'SELECT * FROM lesson_notes WHERE student_id = ? AND course_id = ? ORDER BY lesson_id ASC, timestamp_seconds ASC, id DESC'
+        )
+        .all(req.user.id, courseId);
+
+  res.json({ notes });
+});
+
+router.post('/:courseId/notes', requireAuth, (req, res) => {
+  const db = getDb();
+  const courseId = Number(req.params.courseId);
+  const { lessonId, timestampSeconds = 0, note = '' } = req.body || {};
+
+  const trimmedNote = String(note).trim();
+  if (!lessonId || !trimmedNote) {
+    return res.status(400).json({ error: 'Lesson ID and note text are required.' });
+  }
+
+  const ts = Math.max(0, Math.floor(Number(timestampSeconds) || 0));
+  const result = db
+    .prepare(
+      'INSERT INTO lesson_notes (student_id, course_id, lesson_id, timestamp_seconds, note) VALUES (?, ?, ?, ?, ?)'
+    )
+    .run(req.user.id, courseId, String(lessonId), ts, trimmedNote);
+
+  const created = db.prepare('SELECT * FROM lesson_notes WHERE id = ?').get(result.lastInsertRowid);
+  res.status(201).json({ note: created });
+});
+
+router.delete('/:courseId/notes/:noteId', requireAuth, (req, res) => {
+  const db = getDb();
+  const courseId = Number(req.params.courseId);
+  const noteId = Number(req.params.noteId);
+  const info = db
+    .prepare('DELETE FROM lesson_notes WHERE id = ? AND course_id = ? AND student_id = ?')
+    .run(noteId, courseId, req.user.id);
+
+  if (info.changes === 0) {
+    return res.status(404).json({ error: 'Note not found.' });
+  }
+  res.json({ ok: true });
 });
 
 router.get('/enrolled/my', requireAuth, (req, res) => {
@@ -214,7 +318,14 @@ router.get('/:idOrSlug', optionalAuth, (req, res) => {
     `)
     .all(course.id);
 
-  res.json({ course, enrollment, liveClasses, tests, assignments, reviews });
+  let isWishlisted = false;
+  if (req.user) {
+    isWishlisted = Boolean(
+      db.prepare('SELECT id FROM wishlists WHERE student_id = ? AND course_id = ?').get(req.user.id, course.id)
+    );
+  }
+
+  res.json({ course, enrollment, isWishlisted, liveClasses, tests, assignments, reviews });
 });
 
 // Enrolled students: submit or update course review & rating (1-5 stars)
@@ -319,6 +430,19 @@ router.post('/:courseId/lessons/:lessonId/progress', requireAuth, (req, res) => 
   `).run(lessonId, positionSeconds, enrollment.id);
 
   res.json({ ok: true, last_lesson_id: lessonId, last_position_seconds: positionSeconds });
+});
+
+// Student: Unenroll / remove course from My Courses
+router.delete('/:courseId/enroll', requireAuth, (req, res) => {
+  const db = getDb();
+  const courseId = Number(req.params.courseId);
+  const info = db
+    .prepare('DELETE FROM enrollments WHERE student_id = ? AND course_id = ?')
+    .run(req.user.id, courseId);
+  if (info.changes === 0) {
+    return res.status(404).json({ error: 'Enrollment not found.' });
+  }
+  res.json({ ok: true });
 });
 
 // Admin: Create course

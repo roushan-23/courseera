@@ -6,7 +6,9 @@ import {
   Loader2,
   Lock,
   ShieldCheck,
+  Tag,
   User,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api, formatInr } from '../lib/api';
@@ -20,6 +22,10 @@ export default function CheckoutPage() {
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState('');
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [couponError, setCouponError] = useState('');
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
 
   useEffect(() => {
     setLoading(true);
@@ -45,9 +51,31 @@ export default function CheckoutPage() {
   }
 
   const { course, enrollment } = data;
-  const basePrice = Math.round(course.price_inr / 1.18);
-  const gstAmount = course.price_inr - basePrice;
+  const promoDiscount = appliedCoupon?.discountInr || 0;
+  const finalAmount = Math.max(1, course.price_inr - promoDiscount);
+  const basePrice = Math.round(finalAmount / 1.18);
+  const gstAmount = finalAmount - basePrice;
   const savings = Math.max(0, (course.original_price_inr || course.price_inr) - course.price_inr);
+
+  const handleApplyCoupon = async (codeOverride) => {
+    const code = (typeof codeOverride === 'string' ? codeOverride : couponInput).trim().toUpperCase();
+    if (!code) return;
+    setApplyingCoupon(true);
+    setCouponError('');
+    try {
+      const res = await api('/payments/validate-coupon', {
+        method: 'POST',
+        body: { courseId: course.id, couponCode: code },
+      });
+      setAppliedCoupon(res);
+      setCouponInput(res.code);
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(err.message || 'Invalid promo code.');
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
 
   if (enrollment) {
     return (
@@ -73,7 +101,7 @@ export default function CheckoutPage() {
     try {
       const order = await api('/payments/create-order', {
         method: 'POST',
-        body: { courseId: course.id },
+        body: { courseId: course.id, couponCode: appliedCoupon?.code || '' },
       });
 
       if (order.mode === 'sandbox') {
@@ -193,6 +221,12 @@ export default function CheckoutPage() {
                   <span>-{formatInr(savings)}</span>
                 </div>
               )}
+              {appliedCoupon && (
+                <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                  <span>Promo ({appliedCoupon.code})</span>
+                  <span>-{formatInr(appliedCoupon.discountInr)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-slate-600 dark:text-slate-400">
                 <span>Course Fee (Excl. GST)</span>
                 <span>{formatInr(basePrice)}</span>
@@ -203,10 +237,79 @@ export default function CheckoutPage() {
               </div>
             </div>
 
+            {/* Promo Code Box */}
+            <div className="mt-4 border-b border-slate-100 pb-4 dark:border-slate-800">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
+                <Tag className="h-3.5 w-3.5 text-indigo-500" />
+                <span>Have a Promo Code?</span>
+              </div>
+              {appliedCoupon ? (
+                <div className="mt-2 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs dark:border-emerald-900 dark:bg-emerald-950/40">
+                  <div>
+                    <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                      {appliedCoupon.code}
+                    </span>{' '}
+                    <span className="text-emerald-600 dark:text-emerald-400">
+                      ({appliedCoupon.label})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppliedCoupon(null);
+                      setCouponInput('');
+                      setCouponError('');
+                    }}
+                    className="rounded p-0.5 text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300"
+                    title="Remove promo code"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      type="text"
+                      value={couponInput}
+                      onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                      placeholder="Enter code (e.g. WELCOME20)"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold uppercase outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800"
+                    />
+                    <button
+                      type="button"
+                      disabled={applyingCoupon || !couponInput.trim()}
+                      onClick={() => handleApplyCoupon()}
+                      className="shrink-0 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-indigo-600 dark:hover:bg-indigo-500"
+                    >
+                      {applyingCoupon ? '...' : 'Apply'}
+                    </button>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {['WELCOME20', 'STUDENT10', 'FESTIVE500'].map((code) => (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => handleApplyCoupon(code)}
+                        className="rounded-lg border border-dashed border-indigo-300 bg-indigo-50/70 px-2 py-0.5 text-[10px] font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300"
+                      >
+                        {code}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+              {couponError && (
+                <p className="mt-1.5 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                  {couponError}
+                </p>
+              )}
+            </div>
+
             <div className="mt-4 flex items-baseline justify-between">
               <span className="text-base font-bold">Total Amount (INR)</span>
               <span className="text-2xl font-extrabold text-indigo-600 dark:text-indigo-400">
-                {formatInr(course.price_inr)}
+                {formatInr(finalAmount)}
               </span>
             </div>
             <p className="mt-1 text-right text-[11px] text-slate-500">No hidden charges</p>

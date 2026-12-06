@@ -412,9 +412,29 @@ function initSchema(db) {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS wishlists (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(student_id, course_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS lesson_notes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      lesson_id TEXT NOT NULL,
+      timestamp_seconds INTEGER NOT NULL DEFAULT 0,
+      note TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE INDEX IF NOT EXISTS idx_enrollments_student ON enrollments(student_id);
     CREATE INDEX IF NOT EXISTS idx_courses_category ON courses(category);
     CREATE INDEX IF NOT EXISTS idx_reviews_course ON reviews(course_id);
+    CREATE INDEX IF NOT EXISTS idx_wishlists_student ON wishlists(student_id);
+    CREATE INDEX IF NOT EXISTS idx_lesson_notes_lookup ON lesson_notes(student_id, course_id, lesson_id);
   `);
 
   // Safe migrations for existing local study.db

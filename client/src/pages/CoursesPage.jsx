@@ -25,6 +25,7 @@ const SORTS = [
 export default function CoursesPage() {
   const [courses, setCourses] = useState([]);
   const [enrolledIds, setEnrolledIds] = useState([]);
+  const [wishlistIds, setWishlistIds] = useState([]);
   const [search, setSearch] = useState('');
   const [level, setLevel] = useState('All');
   const [category, setCategory] = useState('All');
@@ -43,6 +44,7 @@ export default function CoursesPage() {
       .then((d) => {
         setCourses(d.courses || []);
         setEnrolledIds(d.enrolledCourseIds || []);
+        setWishlistIds(d.wishlistCourseIds || []);
       })
       .finally(() => setLoading(false));
   }, [search, level, category, sort]);
@@ -127,7 +129,17 @@ export default function CoursesPage() {
       ) : (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {courses.map((c) => (
-            <CourseCard key={c.id} course={c} isEnrolled={enrolledIds.includes(c.id)} />
+            <CourseCard
+              key={c.id}
+              course={c}
+              isEnrolled={enrolledIds.includes(c.id)}
+              isWishlisted={wishlistIds.includes(c.id)}
+              onToggleWishlist={(courseId, wishlisted) => {
+                setWishlistIds((prev) =>
+                  wishlisted ? [...new Set([...prev, courseId])] : prev.filter((id) => id !== courseId)
+                );
+              }}
+            />
           ))}
         </div>
       )}

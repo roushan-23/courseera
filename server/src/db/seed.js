@@ -119,8 +119,9 @@ export function seedDatabase({ force = false } = {}) {
       slug, title, category, level, description, duration,
       price_inr, original_price_inr, discount_percent, instructor_id,
       live_schedule, thumbnail_gradient, language_tag,
-      syllabus_json, weekly_schedule_json, recorded_lessons_json, completion_criteria_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      syllabus_json, weekly_schedule_json, recorded_lessons_json,
+      learning_objectives_json, requirements_json, completion_criteria_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const insertYt = db.prepare(`
@@ -156,6 +157,8 @@ export function seedDatabase({ force = false } = {}) {
       JSON.stringify(c.syllabus),
       JSON.stringify(c.weekly_schedule),
       JSON.stringify(c.recorded_lessons),
+      JSON.stringify(c.learning_objectives || []),
+      JSON.stringify(c.requirements || []),
       JSON.stringify(c.completion_criteria)
     );
     const cid = res.lastInsertRowid;
@@ -189,10 +192,26 @@ export function seedDatabase({ force = false } = {}) {
     );
     insertMaterial.run(
       cid,
-      'Module 2: Practical Code Examples',
+      'Module 2: Core Syntax & Data Types',
+      `${c.title} — Quick Revision Cheat Sheet.pdf`,
+      'Cheat Sheet',
+      `${c.title} Quick Revision Cheat Sheet\n\n1. Environment Setup & Core Syntax\n2. Variables, Types & Control Flow\n3. Functions, Collections & Error Handling\n\nStarter Snippet:\n${firstLes?.code_example || ''}`,
+      instId
+    );
+    insertMaterial.run(
+      cid,
+      'Module 3: Practical Code Examples',
       `${c.slug}-starter-examples.txt`,
       'Code',
       `// ${c.title} — Verified Code Example\n${firstLes?.code_example || ''}\n\n/* Expected Output:\n${firstLes?.expected_output || ''}\n*/`,
+      instId
+    );
+    insertMaterial.run(
+      cid,
+      'Module 4: Practice & Interview Prep',
+      `${c.title} — Practice Exercises & Interview Q&A.pdf`,
+      'Practice Questions',
+      `${c.title} Practice Worksheet\n\nQ1. Explain the core architecture and use-cases of ${c.language_tag}.\nQ2. Write a small ${c.language_tag} program demonstrating functions and error handling.\nQ3. What are common debugging pitfalls in ${c.title}?\nQ4. Build a mini CLI/web project using ${c.language_tag}.`,
       instId
     );
   }

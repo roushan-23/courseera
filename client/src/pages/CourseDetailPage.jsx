@@ -6,6 +6,7 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  Heart,
   PlayCircle,
   User,
   Video,
@@ -137,6 +138,23 @@ export default function CourseDetailPage() {
                   Starts: {course.start_date || '21 Dec 2026'}
                 </span>
               </div>
+              {!enrollment && (
+                <div className="mt-6">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!user) {
+                        navigate(`/login?redirect=${encodeURIComponent(`/checkout/${course.slug}`)}`);
+                        return;
+                      }
+                      navigate(`/checkout/${course.slug}`);
+                    }}
+                    className="rounded-xl bg-white px-6 py-3 text-sm font-extrabold text-indigo-700 shadow-md transition hover:bg-indigo-50"
+                  >
+                    Enroll Now — {formatInr(course.price_inr)}
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Pricing / Enrollment Card */}
@@ -189,7 +207,27 @@ export default function CourseDetailPage() {
                     }}
                     className="w-full rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 py-3 text-sm font-bold text-white shadow-md hover:from-indigo-500 hover:to-violet-500"
                   >
-                    Buy This Course — {formatInr(course.price_inr)}
+                    Enroll &amp; Buy Course — {formatInr(course.price_inr)}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!user) {
+                        navigate(`/login?redirect=${encodeURIComponent(`/courses/${course.slug}`)}`);
+                        return;
+                      }
+                      const res = await api(`/courses/${course.id}/wishlist`, { method: 'POST' });
+                      setData((prev) => (prev ? { ...prev, isWishlisted: res.wishlisted } : prev));
+                      setMessage(res.wishlisted ? 'Saved to your wishlist!' : 'Removed from wishlist.');
+                    }}
+                    className={`flex w-full items-center justify-center gap-2 rounded-xl border py-2.5 text-xs font-bold transition ${
+                      data.isWishlisted
+                        ? 'border-rose-200 bg-rose-50 text-rose-600 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-400'
+                        : 'border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Heart className={`h-4 w-4 ${data.isWishlisted ? 'fill-current' : ''}`} />
+                    {data.isWishlisted ? 'Saved in Wishlist' : 'Save to Wishlist'}
                   </button>
                   <p className="text-center text-[11px] text-slate-500 dark:text-slate-400">
                     Pay via UPI, Debit/Credit Card, or Net Banking (Razorpay)
@@ -354,6 +392,20 @@ export default function CourseDetailPage() {
           </section>
 
           <section className="space-y-6">
+            {course.learning_objectives?.length > 0 && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                <h2 className="text-xl font-bold">What You&apos;ll Learn</h2>
+                <ul className="mt-3 space-y-2 text-sm text-slate-600 dark:text-slate-300">
+                  {course.learning_objectives.map((obj) => (
+                    <li key={obj} className="flex items-start gap-2">
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
+                      <span>{obj}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
               <h2 className="text-xl font-bold">Weekly Learning Schedule</h2>
               <div className="mt-4 space-y-3">

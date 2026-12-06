@@ -35,6 +35,7 @@ import RazorpaySandboxPage from './pages/RazorpaySandboxPage';
 import RecordedClassesPage from './pages/RecordedClassesPage';
 import RegisterPage from './pages/RegisterPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
+import RoadmapsPage from './pages/RoadmapsPage';
 import StudentAchievementsPage from './pages/StudentAchievementsPage';
 import StudentCoursesPage from './pages/StudentCoursesPage';
 import StudentDashboard from './pages/StudentDashboard';
@@ -56,6 +57,7 @@ export default function App() {
                 <Route path="/" element={<HomePage />} />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="/courses" element={<CoursesPage />} />
+                <Route path="/roadmaps" element={<RoadmapsPage />} />
                 <Route path="/courses/:idOrSlug" element={<CourseDetailPage />} />
                 <Route path="/signup" element={<RegisterPage />} />
                 <Route path="/register" element={<RegisterPage />} />

@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import Razorpay from 'razorpay';
 import { getDb } from '../db/database.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { streamReceiptPdf } from '../utils/receiptPdf.js';
 
 const router = Router();
 
@@ -11,6 +12,42 @@ const KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || '';
 const WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || KEY_SECRET;
 const IS_PROD = process.env.NODE_ENV === 'production';
 const SANDBOX_SECRET = 'local_dev_razorpay_sandbox_secret';
+
+const PROMO_COUPONS = {
+  WELCOME20: { type: 'percent', value: 20, maxDiscount: 1000, minAmount: 500, label: '20% Welcome Offer' },
+  STUDENT10: { type: 'percent', value: 10, maxDiscount: 600, minAmount: 500, label: '10% Student Discount' },
+  FESTIVE500: { type: 'flat', value: 500, maxDiscount: 500, minAmount: 2000, label: 'Flat ₹500 Festive Off' },
+  COURSEERA30: { type: 'percent', value: 30, maxDiscount: 1500, minAmount: 1000, label: '30% Launch Special' },
+};
+
+function calculateCouponDiscount(rawCode, priceInr) {
+  const base = Number(priceInr);
+  const code = String(rawCode || '').trim().toUpperCase();
+  if (!code) {
+    return { valid: false, code: '', discountInr: 0, finalAmountInr: base, label: '' };
+  }
+  const coupon = PROMO_COUPONS[code];
+  if (!coupon) {
+    return { valid: false, code, error: `Invalid promo code "${code}".` };
+  }
+  if (base < coupon.minAmount) {
+    return {
+      valid: false,
+      code,
+      error: `Promo code "${code}" requires a minimum course price of ₹${coupon.minAmount}.`,
+    };
+  }
+  const rawDiscount =
+    coupon.type === 'flat' ? coupon.value : Math.round((base * coupon.value) / 100);
+  const discountInr = Math.min(rawDiscount, coupon.maxDiscount, Math.max(0, base - 1));
+  return {
+    valid: true,
+    code,
+    label: coupon.label,
+    discountInr,
+    finalAmountInr: Math.max(1, base - discountInr),
+  };
+}
 
 function getRazorpayClient() {
   if (KEY_ID && KEY_SECRET) {
@@ -41,9 +78,33 @@ function recordEnrollmentAndNotify(db, payment) {
   );
 }
 
+router.post('/validate-coupon', requireAuth, (req, res) => {
+  const { courseId, couponCode = '' } = req.body || {};
+  if (!courseId || !String(couponCode).trim()) {
+    return res.status(400).json({ error: 'courseId and couponCode are required.' });
+  }
+  const db = getDb();
+  const course = db.prepare('SELECT id, price_inr FROM courses WHERE id = ?').get(Number(courseId));
+  if (!course) {
+    return res.status(404).json({ error: 'Course not found.' });
+  }
+  const result = calculateCouponDiscount(couponCode, course.price_inr);
+  if (!result.valid) {
+    return res.status(400).json({ error: result.error });
+  }
+  res.json({
+    valid: true,
+    code: result.code,
+    label: result.label,
+    originalPriceInr: Number(course.price_inr),
+    discountInr: result.discountInr,
+    finalAmountInr: result.finalAmountInr,
+  });
+});
+
 router.post('/create-order', requireAuth, async (req, res) => {
   try {
-    const { courseId, paymentMethod = 'UPI' } = req.body || {};
+    const { courseId, paymentMethod = 'UPI', couponCode = '' } = req.body || {};
     if (!courseId) {
       return res.status(400).json({ error: 'courseId is required.' });
     }
@@ -61,8 +122,17 @@ router.post('/create-order', requireAuth, async (req, res) => {
       return res.status(409).json({ error: 'You have already purchased this course.' });
     }
 
-    // Always calculate payable amount on the backend from DB price
-    const amountInr = Number(course.price_inr);
+    // Always calculate payable amount on the backend from DB price (+ optional validated coupon)
+    let amountInr = Number(course.price_inr);
+    let appliedCoupon = null;
+    if (String(couponCode).trim()) {
+      const couponRes = calculateCouponDiscount(couponCode, amountInr);
+      if (!couponRes.valid) {
+        return res.status(400).json({ error: couponRes.error });
+      }
+      amountInr = couponRes.finalAmountInr;
+      appliedCoupon = { code: couponRes.code, discountInr: couponRes.discountInr, label: couponRes.label };
+    }
     const amountPaise = amountInr * 100;
     const client = getRazorpayClient();
     let orderId;
@@ -98,7 +168,16 @@ router.post('/create-order', requireAuth, async (req, res) => {
     db.prepare(`
       INSERT INTO payment_events (event_id, event_type, razorpay_order_id, payload_json)
       VALUES (?, 'order.created', ?, ?)
-    `).run(`ord_${orderId}`, orderId, JSON.stringify({ studentId: req.user.id, courseId: course.id, amountInr }));
+    `).run(
+      `ord_${orderId}`,
+      orderId,
+      JSON.stringify({
+        studentId: req.user.id,
+        courseId: course.id,
+        amountInr,
+        coupon: appliedCoupon,
+      })
+    );
 
     res.status(201).json({
       mode,
@@ -267,6 +346,30 @@ router.get('/order/:orderId', requireAuth, (req, res) => {
     .get(req.params.orderId, req.user.id);
   if (!payment) return res.status(404).json({ error: 'Payment order not found.' });
   res.json({ payment });
+});
+
+// Download official PDF Payment Receipt
+router.get('/:orderId/receipt', requireAuth, (req, res) => {
+  const db = getDb();
+  const payment = db
+    .prepare(`
+      SELECT p.*, c.title as course_title, c.duration as course_duration,
+             u.name as student_name, u.email as student_email, u.phone as student_phone
+      FROM payments p
+      JOIN courses c ON c.id = p.course_id
+      JOIN users u ON u.id = p.student_id
+      WHERE p.razorpay_order_id = ? AND p.status = 'paid'
+    `)
+    .get(req.params.orderId);
+
+  if (!payment) {
+    return res.status(404).json({ error: 'Paid transaction not found.' });
+  }
+  if (req.user.role !== 'admin' && payment.student_id !== req.user.id) {
+    return res.status(403).json({ error: 'Access denied.' });
+  }
+
+  streamReceiptPdf(res, payment);
 });
 
 // Official Razorpay Hosted Checkout redirect callback_url handler

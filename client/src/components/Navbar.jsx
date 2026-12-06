@@ -74,6 +74,9 @@ export default function Navbar() {
           <NavLink to="/courses" className={navLinkClass}>
             Courses
           </NavLink>
+          <NavLink to="/roadmaps" className={navLinkClass}>
+            Roadmaps
+          </NavLink>
           <NavLink to="/student/live-classes" className={navLinkClass}>
             Live Classes
           </NavLink>

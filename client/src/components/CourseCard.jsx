@@ -1,8 +1,44 @@
-import { Link } from 'react-router-dom';
-import { Calendar, CheckCircle2, Clock, Star, User } from 'lucide-react';
-import { formatInr, getCourseImage } from '../lib/api';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Calendar, CheckCircle2, Clock, Heart, Star, User } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { api, formatInr, getCourseImage } from '../lib/api';
 
-export default function CourseCard({ course, isEnrolled = false }) {
+export default function CourseCard({
+  course,
+  isEnrolled = false,
+  isWishlisted: initialWishlisted = false,
+  onToggleWishlist,
+}) {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [wishlisted, setWishlisted] = useState(initialWishlisted);
+  const [toggling, setToggling] = useState(false);
+
+  useEffect(() => {
+    setWishlisted(initialWishlisted);
+  }, [initialWishlisted]);
+
+  async function handleWishlist(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!user) {
+      navigate(`/login?redirect=${encodeURIComponent('/courses')}`);
+      return;
+    }
+    if (toggling) return;
+    setToggling(true);
+    try {
+      const res = await api(`/courses/${course.id}/wishlist`, { method: 'POST' });
+      setWishlisted(res.wishlisted);
+      onToggleWishlist?.(course.id, res.wishlisted);
+    } catch {
+      // ignore transient errors
+    } finally {
+      setToggling(false);
+    }
+  }
+
   return (
     <article className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-lg dark:border-slate-800 dark:bg-slate-900">
       <div className="relative h-40 overflow-hidden bg-slate-900 text-white">
@@ -17,9 +53,27 @@ export default function CourseCard({ course, isEnrolled = false }) {
           <span className="rounded-full bg-white/20 px-3 py-1 text-xs font-semibold backdrop-blur-sm">
             {course.language_tag}
           </span>
-          <span className="rounded-full bg-slate-950/55 px-2.5 py-1 text-xs font-medium backdrop-blur-sm">
-            {course.level}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="rounded-full bg-slate-950/55 px-2.5 py-1 text-xs font-medium backdrop-blur-sm">
+              {course.level}
+            </span>
+            {!isEnrolled && (
+              <button
+                type="button"
+                onClick={handleWishlist}
+                disabled={toggling}
+                aria-label={wishlisted ? 'Remove from wishlist' : 'Save to wishlist'}
+                title={wishlisted ? 'Saved in Wishlist' : 'Save to Wishlist'}
+                className={`rounded-full p-1.5 backdrop-blur-sm transition ${
+                  wishlisted
+                    ? 'bg-rose-500 text-white shadow-sm'
+                    : 'bg-slate-950/55 text-white/90 hover:bg-rose-500 hover:text-white'
+                }`}
+              >
+                <Heart className={`h-3.5 w-3.5 ${wishlisted ? 'fill-current' : ''}`} />
+              </button>
+            )}
+          </div>
         </div>
         <h3 className="absolute inset-x-0 bottom-0 line-clamp-2 p-4 text-lg font-bold leading-snug">
           {course.title}
@@ -95,7 +149,7 @@ export default function CourseCard({ course, isEnrolled = false }) {
                 to={`/checkout/${course.slug}`}
                 className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-indigo-500"
               >
-                Buy This Course
+                Enroll Now
               </Link>
             </div>
           )}

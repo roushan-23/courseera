@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { BookOpen, CheckCircle2, PlayCircle } from 'lucide-react';
+import { BookOpen, CheckCircle2, Download, PlayCircle } from 'lucide-react';
 import { api, formatInr } from '../lib/api';
 
 export default function PaymentSuccessPage() {
@@ -72,11 +72,19 @@ export default function PaymentSuccessPage() {
 
         <div className="mt-8 flex flex-wrap justify-center gap-3">
           <Link
-            to={courseSlug ? `/learn/${courseSlug}` : '/dashboard'}
+            to={courseSlug ? `/learn/${courseSlug}` : '/student/dashboard'}
             className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-6 py-3 text-sm font-bold text-white hover:bg-indigo-500"
           >
             <PlayCircle className="h-4 w-4" /> Start Learning
           </Link>
+          {payment?.razorpay_order_id && (
+            <a
+              href={`/api/payments/${encodeURIComponent(payment.razorpay_order_id)}/receipt?token=${encodeURIComponent(localStorage.getItem('cc_token') || '')}`}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white hover:bg-emerald-500"
+            >
+              <Download className="h-4 w-4" /> Download Receipt (PDF)
+            </a>
+          )}
           <Link
             to="/student/my-courses"
             className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-6 py-3 text-sm font-bold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-100"
